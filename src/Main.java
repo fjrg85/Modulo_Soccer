@@ -1,175 +1,225 @@
-import java.util.ArrayList;
-import java.util.Scanner;
-import java.util.concurrent.atomic.AtomicInteger;
+import csv.CsvPersistence;
+import csv.Persistence;
+import entities.League;
+import entities.Match;
+import entities.Player;
+import entities.Team;
+import exceptions.DuplicateJerseyException;
+import exceptions.PersistenceException;
 
-//TIP To <b>Run</b> code, press <shortcut actionId="Run"/> or
-// click the <icon src="AllIcons.Actions.Execute"/> icon in the gutter.
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Scanner;
+import java.nio.file.Paths;
+
 public class Main {
-    final static ArrayList<Team> teams = new ArrayList<>();
-    final static Scanner scanner = new Scanner(System.in);
+    private static List<Team> teams = new ArrayList<>();
+    private static List<Match> matches = new ArrayList<>();
+    private static final String TEAMS_PATH = Paths.get("src", "data", "teams.csv").toString();
+    private static final String PLAYERS_PATH = Paths.get("src", "data", "players.csv").toString();
+    private static Persistence persistence = new CsvPersistence(TEAMS_PATH, PLAYERS_PATH);
+
+    private static League league = new League();
+    private static final Scanner scanner = new Scanner(System.in);
 
     public static void main(String[] args) {
+        loadData();
         int option;
         do {
-            System.out.println("\n--- Soccer Menu ---");
-            System.out.println("1. Create Team");
-            System.out.println("2. Add Team player");
-            System.out.println("3. Show Team");
-            System.out.println("4. Delete Team");
-            System.out.println("5. Delete Team player");
-            System.out.println("6. Show Teams");
-            System.out.println("7. Match simulation");
-            System.out.println("0. Exit");
-            System.out.print("Choose an option: ");
-            option = scanner.nextInt();
-            scanner.nextLine();
-
+            printMenu();
+            option = readInt();
             switch (option) {
                 case 1 -> createTeam();
-                case 2 -> addPlayerToTeam();
-                case 3 -> showTeam();
-                case 4 -> deleteTeam();
-                case 5 -> delPlayerToTeam();
+                case 2 -> deleteTeam();
+                case 3 -> addPlayerToTeam();
+                case 4 -> deletePlayerFromTeam();
+                case 5 -> listPlayersOfTeam();
                 case 6 -> showSummary();
                 case 7 -> simulateMatch();
-                case 0 -> System.out.println("¡Bye!");
-                default -> System.out.println("Invalid option!!!");
+                case 8 -> showLeague();
+                case 9 -> saveData();
+                case 0 -> {
+                    saveData();
+                    System.out.println("Exiting. Data saved.");
+                }
+                default -> System.out.println("Invalid option.");
             }
         } while (option != 0);
-        scanner.close();
+    }
+
+    private static void printMenu() {
+        System.out.println("\n--- Soccer Menu ---");
+        System.out.println("1. Create team");
+        System.out.println("2. Delete team");
+        System.out.println("3. Add player to team");
+        System.out.println("4. Remove player from a team (by jersey)");
+        System.out.println("5. List players of a team");
+        System.out.println("6. General summary (matrix of names per team)");
+        System.out.println("7. Simulate match between two teams");
+        System.out.println("8. Show standings (league)");
+        System.out.println("9. Save data now");
+        System.out.println("0. Exit");
+        System.out.print("Select an option: ");
+    }
+
+    private static void loadData() {
+        try {
+            teams = persistence.loadTeams();
+            teams.forEach(league::registerTeam);
+            System.out.println("Teams loaded: " + teams.size());
+        } catch (PersistenceException e) {
+            System.out.println("Could not load data: " + e.getMessage());
+            teams = new ArrayList<>();
+        }
+    }
+
+    private static void saveData() {
+        try {
+            persistence.saveTeams(teams);
+            System.out.println("Data saved successfully.");
+        } catch (PersistenceException e) {
+            System.out.println("Error saving data: " + e.getMessage());
+        }
     }
 
     private static void createTeam() {
-        System.out.print("Team name: ");
-        String name = scanner.nextLine();
+        System.out.print("entities.Team name: ");
+        String name = scanner.nextLine().trim();
+        if (name.isEmpty()) {
+            System.out.println("Name cannot be empty.");
+            return;
+        }
+        if (findTeamByName(name) != null) {
+            System.out.println("A team with that name already exists.");
+            return;
+        }
         System.out.print("Coach name: ");
-        String coach = scanner.nextLine();
-
-        Team team = new Team(name, coach);
-        teams.add(team);
-        System.out.println("Team created");
+        String coach = scanner.nextLine().trim();
+        Team t = new Team(name, coach);
+        teams.add(t);
+        league.registerTeam(t);
+        System.out.println("entities.Team created successfully.");
     }
 
     private static void deleteTeam() {
-        System.out.print("Team name to be eliminated: ");
-        String name = scanner.nextLine();
-        Team team = findTeamByName(name);
-
-        if (team != null) {
-            teams.remove(team);
-            System.out.println("Team deleted");
-        } else {
-            System.out.println("Team not found");
+        System.out.print("entities.Team name to delete: ");
+        String name = scanner.nextLine().trim();
+        Team t = findTeamByName(name);
+        if (t == null) {
+            System.out.println("entities.Team not found.");
+            return;
         }
+        teams.remove(t);
+        league.deregisterTeam(t.getName());
+        System.out.println("entities.Team deleted.");
     }
 
     private static void addPlayerToTeam() {
-        System.out.print("Team name: ");
-        String teamName = scanner.nextLine();
+        System.out.print("entities.Team name: ");
+        String teamName = scanner.nextLine().trim();
         Team team = findTeamByName(teamName);
+        if (team == null) {
+            System.out.println("entities.Team not found.");
+            return;
+        }
+        System.out.print("entities.Player name: ");
+        String playerName = scanner.nextLine().trim();
+        System.out.print("Position: ");
+        String position = scanner.nextLine().trim();
+        System.out.print("Jersey number (integer): ");
+        int jersey = readInt();
+        System.out.print("Age: ");
+        int age = readInt();
 
-        if (team != null) {
-            System.out.print("Player name: ");
-            String playerName = scanner.nextLine();
-            System.out.print("Position: ");
-            String position = scanner.nextLine();
-            System.out.print("Number: ");
-            int jerseyNumber = scanner.nextInt();
-            System.out.print("Age: ");
-            int age = scanner.nextInt();
-            scanner.nextLine();
-
-            Player player = new Player(playerName, position, jerseyNumber, age);
-            team.addPlayer(player);
-            System.out.println("Player add to team");
-        } else {
-            System.out.println("Team not found");
+        try {
+            team.addPlayer(new Player(playerName, position, jersey, age));
+            System.out.println("entities.Player added to team.");
+        } catch (DuplicateJerseyException e) {
+            System.out.println("Cannot add player: " + e.getMessage());
         }
     }
 
-    private static void delPlayerToTeam() {
-        System.out.print("Team name: ");
-        String teamName = scanner.nextLine();
+    private static void deletePlayerFromTeam() {
+        System.out.print("entities.Team name: ");
+        String teamName = scanner.nextLine().trim();
         Team team = findTeamByName(teamName);
-
-        if (team != null) {
-            System.out.print("Number of the player to be eliminated: ");
-            int jersey = scanner.nextInt();
-            scanner.nextLine();
-
-            boolean removed = team.removePlayerByJersey(jersey);
-            if (removed) {
-                System.out.println("Player deleted");
-            } else {
-                System.out.println("Player not found");
-            }
-        } else {
-            System.out.println("Team not found");
+        if (team == null) {
+            System.out.println("entities.Team not found.");
+            return;
         }
+        System.out.print("Jersey of the player to remove: ");
+        int jersey = readInt();
+        boolean removed = team.removePlayerByJersey(jersey);
+        if (removed) System.out.println("entities.Player removed.");
+        else System.out.println("entities.Player not found in the team.");
     }
 
-    private static void showTeam() {
-        ListTeamsNum();
-        if(!teams.isEmpty()){
-            System.out.println("Id Number");
-            int pos = Integer.parseInt(scanner.nextLine());
-            SearchTeamNum(pos);
+    private static void listPlayersOfTeam() {
+        System.out.print("entities.Team name: ");
+        String teamName = scanner.nextLine().trim();
+        Team team = findTeamByName(teamName);
+        if (team == null) {
+            System.out.println("entities.Team not found.");
+            return;
         }
-        else{
-            System.out.println("Team is empty");
-        }
+        team.listPlayers();
     }
 
     private static void showSummary() {
-        System.out.println("\n--- Summary ---");
-        for (Team team : teams) {
-            System.out.print(team.getName() + ": ");
-            ArrayList<String> names = team.getPlayerNames();
-            System.out.println(String.join(", ", names));
+        System.out.println("\n--- General summary (matrix of names per team) ---");
+        for (Team t : teams) {
+            System.out.print(t.getName() + ": ");
+            List<String> names = t.getPlayerNames();
+            if (names.isEmpty()) System.out.println("[no players]");
+            else System.out.println(String.join(", ", names));
         }
     }
 
     private static void simulateMatch() {
-        System.out.print("Team 1: ");
-        String team1Name = scanner.nextLine();
-        System.out.print("Team 2: ");
-        String team2Name = scanner.nextLine();
-
-        Team team1 = findTeamByName(team1Name);
-        Team team2 = findTeamByName(team2Name);
-
-        if (team1 != null && team2 != null) {
-            int goals1 = (int)(Math.random() * 5);
-            int goals2 = (int)(Math.random() * 5);
-            System.out.println("Result: " + team1.getName() + " " + goals1 + " - " + goals2 + " " + team2.getName());
-        } else {
-            System.out.println("One or both teams don't exist");
+        System.out.print("entities.Team 1: ");
+        String name1 = scanner.nextLine().trim();
+        System.out.print("entities.Team 2: ");
+        String name2 = scanner.nextLine().trim();
+        if (name1.equalsIgnoreCase(name2)) {
+            System.out.println("Cannot simulate a match between the same team.");
+            return;
         }
+        Team t1 = findTeamByName(name1);
+        Team t2 = findTeamByName(name2);
+        if (t1 == null || t2 == null) {
+            System.out.println("One or both teams do not exist.");
+            return;
+        }
+        int goals1 = (int) (Math.random() * 6); // 0-5
+        int goals2 = (int) (Math.random() * 6);
+        System.out.println("Result: " + t1.getName() + " " + goals1 + " - " + goals2 + " " + t2.getName());
+        Match m = new Match(t1.getName(), t2.getName(), goals1, goals2);
+        matches.add(m);
+        league.applyMatchResult(m);
+    }
+
+    private static void showLeague() {
+        System.out.println("\n--- Standings ---");
+        List<String> standings = league.standings();
+        if (standings.isEmpty()) System.out.println("[no matches played]");
+        else standings.forEach(System.out::println);
     }
 
     private static Team findTeamByName(String name) {
         for (Team t : teams) {
-            if (t.getName().equalsIgnoreCase(name)) {
-                return t;
-            }
+            if (t.getName().equalsIgnoreCase(name)) return t;
         }
         return null;
     }
 
-    private static void ListTeamsNum(){
-        AtomicInteger counter = new AtomicInteger(1);
-        teams.forEach((team) -> {
-            System.out.println(counter + "-" + team.getName());
-            counter.incrementAndGet();
-        });
-    }
-
-    private static void SearchTeamNum(int pos) {
-        if(pos> 0 && pos <= teams.size()) {
-            teams.get(pos-1).displayTeamInfo();
-        }
-        else {
-            System.out.println("Team not found");
+    private static int readInt() {
+        while (true) {
+            String line = scanner.nextLine().trim();
+            try {
+                return Integer.parseInt(line);
+            } catch (NumberFormatException e) {
+                System.out.print("Invalid number. Try again: ");
+            }
         }
     }
 }
